@@ -69,7 +69,7 @@ func TestQuerySqueueLinesSortBoundaries(t *testing.T) {
 func TestQueryCommandUsesRunnerAndWriter(t *testing.T) {
 	runner := &fakeCommandRunner{squeueResults: []commandResult{{lines: readSqueueFixture(t, "squeue_sc1_anonymized.txt")}}}
 	var output bytes.Buffer
-	err := queryCommand(&output, runner, plainQueryColumns(), []string{"user_a"}, nil, "state:submit_time", "")
+	err := queryCommand(&output, runner, plainQueryColumns(), squeueQueryOptions{users: []string{"user_a"}, sortString: "state:submit_time"})
 	if err != nil {
 		t.Fatalf("queryCommand() error = %v", err)
 	}
@@ -90,7 +90,7 @@ func TestQueryCommandUsesRunnerAndWriter(t *testing.T) {
 func TestQueryCommandEmptyQueue(t *testing.T) {
 	runner := &fakeCommandRunner{squeueResults: []commandResult{{lines: readSqueueFixture(t, "squeue_sc1_anonymized.txt")[:1]}}}
 	var output bytes.Buffer
-	if err := queryCommand(&output, runner, plainQueryColumns(), nil, nil, "state:submit_time", ""); err != nil {
+	if err := queryCommand(&output, runner, plainQueryColumns(), squeueQueryOptions{sortString: "state:submit_time"}); err != nil {
 		t.Fatalf("queryCommand() error = %v", err)
 	}
 	if output.Len() != 0 {
@@ -112,12 +112,36 @@ func TestQueryCommandReturnsErrors(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			runner := &fakeCommandRunner{squeueResults: []commandResult{tt.result}}
 			var output bytes.Buffer
-			err := queryCommand(&output, runner, plainQueryColumns(), nil, nil, "state", "")
+			err := queryCommand(&output, runner, plainQueryColumns(), squeueQueryOptions{sortString: "state"})
 			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
 				t.Errorf("queryCommand() error = %v, want it to contain %q", err, tt.wantErr)
 			}
 			if tt.result.err != nil && !errors.Is(err, commandErr) {
 				t.Errorf("queryCommand() error = %v, want wrapped command error", err)
+			}
+		})
+	}
+}
+
+func TestQuerySqueueLinesFiltersByStatus(t *testing.T) {
+	lines := readSqueueFixture(t, "squeue_sc1_anonymized.txt")
+	for _, tc := range []struct {
+		name                string
+		states, users, want []string
+	}{
+		{"no filter", nil, nil, []string{"100001", "100002", "100003", "100004", "100005", "100006"}},
+		{"one state", []string{"RUNNING"}, nil, []string{"100003", "100004", "100006"}},
+		{"several states", []string{"pending", "Completing"}, nil, []string{"100001", "100002", "100005"}},
+		{"combine with user", []string{"RUNNING"}, []string{"user_a"}, []string{"100004"}},
+		{"no partial matches", []string{"RUN"}, nil, []string{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			items, err := querySqueueLines(lines, squeueQueryOptions{states: tc.states, users: tc.users})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := itemIDs(items, "squeue.job_id"); !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("job IDs = %v, want %v", got, tc.want)
 			}
 		})
 	}
