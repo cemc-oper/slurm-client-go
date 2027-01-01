@@ -70,12 +70,14 @@ slclient query
 slclient query -u user1 -u user2
 slclient query -p normal -s state:submit_time
 slclient query -c "user1.csh"
+slclient query --status RUNNING --status PENDING
 ```
 
 Flags:
 
 - `-u, --user` — Filter by user (can be specified multiple times).
 - `-p, --partition` — Filter by partition (can be specified multiple times).
+- `--status` — Filter by full job state, case-insensitively. Repeat to match any of the specified states.
 - `-s, --sort-keys` — Sort keys separated by `:`, default is `state:submit_time`.
 - `-c, --command-pattern` — Filter by command pattern.
 

@@ -31,6 +31,7 @@ func (slurmCommandRunner) Sinfo(params []string) ([]string, error) {
 type squeueQueryOptions struct {
 	users          []string
 	partitions     []string
+	states         []string
 	jobs           []string
 	sortString     string
 	commandPattern string
@@ -41,17 +42,25 @@ var queryCmd = &cobra.Command{
 	Short: "Query jobs",
 	Long:  "Query jobs in queue.",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		return queryCommand(cmd.OutOrStdout(), slurmCommandRunner{}, tui.BuildColumns(), queryUsers, queryPartitions, querySortString, queryCommandPattern)
+		return queryCommand(cmd.OutOrStdout(), slurmCommandRunner{}, tui.BuildColumns(), squeueQueryOptions{
+			users:          queryUsers,
+			partitions:     queryPartitions,
+			states:         queryStates,
+			sortString:     querySortString,
+			commandPattern: queryCommandPattern,
+		})
 	},
 }
 
 var queryUsers []string
 var queryPartitions []string
+var queryStates []string
 var querySortString string
 var queryCommandPattern string
 
 func init() {
 	rootCmd.AddCommand(queryCmd)
+	queryCmd.PersistentFlags().StringArrayVar(&queryStates, "status", nil, "filter by job state (e.g. RUNNING or PENDING; repeat to match any)")
 	queryCmd.PersistentFlags().StringArrayVarP(
 		&queryUsers, "user", "u", []string{}, "user")
 	queryCmd.PersistentFlags().StringArrayVarP(
@@ -72,6 +81,14 @@ func buildSqueueFilter(options squeueQueryOptions) hpcmodel.Filter {
 	if len(options.partitions) > 0 {
 		checker := hpcmodel.StringInValueChecker{ExpectedValues: options.partitions}
 		filter.Conditions = append(filter.Conditions, &hpcmodel.StringPropertyFilterCondition{ID: "squeue.partition", Checker: &checker})
+	}
+	if len(options.states) > 0 {
+		states := make([]string, len(options.states))
+		for i, state := range options.states {
+			states[i] = strings.ToUpper(state)
+		}
+		checker := hpcmodel.StringInValueChecker{ExpectedValues: states}
+		filter.Conditions = append(filter.Conditions, &hpcmodel.StringPropertyFilterCondition{ID: "squeue.state", Checker: &checker})
 	}
 	if len(options.jobs) > 0 {
 		checker := hpcmodel.StringInValueChecker{ExpectedValues: options.jobs}
@@ -137,16 +154,16 @@ func fetchSqueueItems(runner commandRunner, options squeueQueryOptions) ([]hpcmo
 }
 
 func QueryCommand(users []string, partitions []string, sortString string, commandPattern string) error {
-	return queryCommand(os.Stdout, slurmCommandRunner{}, tui.BuildColumns(), users, partitions, sortString, commandPattern)
-}
-
-func queryCommand(output io.Writer, runner commandRunner, columns []tui.ColDef, users []string, partitions []string, sortString string, commandPattern string) error {
-	items, err := fetchSqueueItems(runner, squeueQueryOptions{
+	return queryCommand(os.Stdout, slurmCommandRunner{}, tui.BuildColumns(), squeueQueryOptions{
 		users:          users,
 		partitions:     partitions,
 		sortString:     sortString,
 		commandPattern: commandPattern,
 	})
+}
+
+func queryCommand(output io.Writer, runner commandRunner, columns []tui.ColDef, options squeueQueryOptions) error {
+	items, err := fetchSqueueItems(runner, options)
 	if err != nil {
 		return err
 	}
